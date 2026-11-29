@@ -3,7 +3,7 @@ name: Build and release
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -13,13 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: windows-2025
-    env:
-      NUGET_PACKAGES: ${{ runner.temp }}/gpu-mode-switcher-nuget
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: "10.0.x"
       - name: Publish standalone executable
         shell: pwsh
         run: |
