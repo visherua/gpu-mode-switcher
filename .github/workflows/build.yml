@@ -42,7 +42,7 @@ jobs:
           New-Item -ItemType Directory -Force $package, $release | Out-Null
           Copy-Item artifacts/win-x64/GpuModeSwitcher.exe $package
           Copy-Item LICENSE "$package/LICENSE.txt"
-          # Carry the notices from the actual restored Microsoft runtime packs.
+          # Carry runtime pack notices and the SDK distribution notices for apphost if needed.
           $packs = @('Microsoft.NETCore.App.Runtime.win-x64', 'Microsoft.WindowsDesktop.App.Runtime.win-x64', 'Microsoft.NETCore.App.Host.win-x64')
           $dotnetRoot = Split-Path (Get-Command dotnet).Source
           foreach ($pack in $packs) {
@@ -51,6 +51,14 @@ jobs:
             if (!$found.Count) { throw "Runtime pack not found: $pack" }
             foreach ($dir in $found) {
               $notices = @(Get-ChildItem $dir.FullName -File | Where-Object { $_.Name -match '^(license|third.?party.?notices|notice)(\..+)?$' })
+              # SDK-installed apphost packs may omit their own license files.
+              if (!$notices.Count -and $pack -eq 'Microsoft.NETCore.App.Host.win-x64') {
+                Write-Host "Using .NET distribution notices from $dotnetRoot for apphost $($dir.Name)"
+                $notices = @(Get-ChildItem $dotnetRoot -File | Where-Object { $_.Name -match '^(license|third.?party.?notices|notice)(\..+)?$' })
+                if (!($notices.Name -match '^license(\..+)?$') -or !($notices.Name -match '^third.?party.?notices(\..+)?$')) {
+                  throw "Expected .NET license and third-party notices in $dotnetRoot"
+                }
+              }
               if (!$notices.Count) { throw "No license notices found in $($dir.FullName)" }
               $target = "$package/licenses/$pack/$($dir.Name)"
               New-Item -ItemType Directory -Force $target | Out-Null
