@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+    <Product>GPU Mode Switcher</Product>
+    <Description>Windows tray utility for switching NVIDIA GPU clock modes.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PublishTrimmed>false</PublishTrimmed>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>working.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="working.ico" LogicalName="working.ico" />
+    <EmbeddedResource Include="gaming.ico" LogicalName="gaming.ico" />
+  </ItemGroup>
+</Project>

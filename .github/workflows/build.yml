@@ -1,0 +1,85 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    env:
+      NUGET_PACKAGES: ${{ runner.temp }}/gpu-mode-switcher-nuget
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish standalone executable
+        shell: pwsh
+        run: |
+          $version = '1.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v\d+\.\d+\.\d+$') { throw 'Use a stable version tag, e.g. v1.0.0.' }
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          dotnet publish src/GpuModeSwitcher/GpuModeSwitcher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false "-p:Version=$version" -o artifacts/win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = 'artifacts/win-x64/GpuModeSwitcher.exe'
+          if (!(Test-Path $exe)) { throw 'Executable not produced.' }
+          $other = @(Get-ChildItem artifacts/win-x64 -File -Recurse | Where-Object { $_.FullName -ne (Get-Item $exe).FullName -and $_.Extension -in '.exe','.dll','.json' })
+          if ($other.Count) { throw "Unexpected runtime sidecar files: $($other.Name -join ', ')" }
+      - name: Package executable, licenses and checksums
+        shell: pwsh
+        run: |
+          $package = 'artifacts/package'
+          $release = 'artifacts/release'
+          New-Item -ItemType Directory -Force $package, $release | Out-Null
+          Copy-Item artifacts/win-x64/GpuModeSwitcher.exe $package
+          Copy-Item LICENSE "$package/LICENSE.txt"
+          # Carry the notices from the actual restored Microsoft runtime packs.
+          $packs = @('Microsoft.NETCore.App.Runtime.win-x64', 'Microsoft.WindowsDesktop.App.Runtime.win-x64', 'Microsoft.NETCore.App.Host.win-x64')
+          $dotnetRoot = Split-Path (Get-Command dotnet).Source
+          foreach ($pack in $packs) {
+            $roots = @((Join-Path $env:NUGET_PACKAGES $pack.ToLowerInvariant()), (Join-Path "$dotnetRoot/packs" $pack))
+            $found = @($roots | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem $_ -Directory })
+            if (!$found.Count) { throw "Runtime pack not found: $pack" }
+            foreach ($dir in $found) {
+              $notices = @(Get-ChildItem $dir.FullName -File | Where-Object { $_.Name -match '^(license|third.?party.?notices|notice)(\..+)?$' })
+              if (!$notices.Count) { throw "No license notices found in $($dir.FullName)" }
+              $target = "$package/licenses/$pack/$($dir.Name)"
+              New-Item -ItemType Directory -Force $target | Out-Null
+              $notices | Copy-Item -Destination $target
+            }
+          }
+          Copy-Item "$package/GpuModeSwitcher.exe" $release
+          Compress-Archive -Path "$package/*" -DestinationPath "$release/GpuModeSwitcher-win-x64.zip" -Force
+          Get-ChildItem $release -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content "$release/SHA256SUMS.txt" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpu-mode-switcher-win-x64
+          path: artifacts/release/*
+          if-no-files-found: error
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpu-mode-switcher-win-x64
+          path: release
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" release/GpuModeSwitcher.exe release/GpuModeSwitcher-win-x64.zip release/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
